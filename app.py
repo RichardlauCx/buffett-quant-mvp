@@ -70,8 +70,9 @@ def backtest(prices):
     daily_rf = (1 + rf) ** (1 / 252) - 1
     cash = (1 - weights.sum(axis=1)).clip(0, 1)
     strategy_ret = (weights * returns).sum(axis=1) + cash * daily_rf - turnover * cost_bps / 10000
-    # Equal-weight buy-and-hold benchmark; benchmark does not incur strategy turnover costs.
-    benchmark_ret = (returns / len(prices.columns)).sum(axis=1)
+    # True equal-dollar buy-and-hold: fixed share counts established at inception.
+    benchmark_nav = prices.div(prices.iloc[0]).mean(axis=1)
+    benchmark_ret = benchmark_nav.pct_change().fillna(0.0)
     nav = (1 + strategy_ret).cumprod()
     benchmark_nav = (1 + benchmark_ret).cumprod()
     signals = pd.DataFrame({
