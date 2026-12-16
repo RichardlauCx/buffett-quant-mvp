@@ -38,7 +38,7 @@ with st.sidebar:
     boost = st.slider("增强倍数", 1.0, 2.0, 1.5, 0.1)
     cost_bps = st.number_input("单边交易成本（bps）", 0.0, 100.0, 10.0, 1.0)
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=900, max_entries=16, show_spinner=False)
 def get_prices(symbols, start_date, end_date):
     raw = yf.download(list(symbols), start=start_date, end=end_date, auto_adjust=True, progress=False, threads=True)
     if raw.empty:
@@ -46,10 +46,10 @@ def get_prices(symbols, start_date, end_date):
     close = raw["Close"] if isinstance(raw.columns, pd.MultiIndex) else raw[["Close"]].rename(columns={"Close": symbols[0]})
     if isinstance(close, pd.Series):
         close = close.to_frame(name=symbols[0])
-    return close.sort_index().dropna(how="all").ffill()
+    return close.sort_index().dropna(how="all")
 
 def backtest(prices):
-    returns = prices.pct_change().replace([np.inf, -np.inf], np.nan).fillna(0)
+    returns = prices.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).fillna(0)
     ma120 = prices.rolling(120, min_periods=120).mean()
     momentum = prices.pct_change(120)
     trend = (prices > ma120) & (momentum > -0.05)
@@ -121,14 +121,23 @@ if prices.empty or len(prices) < 130:
     st.error("有效行情不足 130 个交易日，请检查代码或扩大日期范围。")
     st.stop()
 short = prices.count()
-dropped = short[short < 130].index.tolist()
-prices = prices.loc[:, short >= 130].dropna(how="all")
+coverage = prices.notna().mean()
+dropped = sorted(set(short[short < 130].index.tolist()) | set(coverage[coverage < 0.90].index.tolist()))
+prices = prices.loc[:, (short >= 130) & (coverage >= 0.90)]
+if not prices.empty:
+    latest_common_date = prices.index.max()
+    stale = [symbol for symbol in prices.columns
+             if (latest_common_date - prices[symbol].last_valid_index()).days > 7]
+    if stale:
+        dropped.extend(stale)
+        prices = prices.drop(columns=stale)
 if dropped:
-    st.warning("历史数据不足，已排除：" + ", ".join(dropped))
+    st.warning("历史覆盖不足或最新行情滞后超过7天，已排除：" + ", ".join(sorted(set(dropped))))
 if prices.empty:
     st.error("没有可回测的有效标的。")
     st.stop()
 
+st.caption(f"数据源：Yahoo Finance（非交易所实时行情）｜最近有效行情：{prices.index.max().date()}｜有效标的：{len(prices.columns)}")
 nav, bench_nav, ret, bench_ret, cash, signals = backtest(prices)
 s, b = stats(nav, ret), stats(bench_nav, bench_ret)
 st.subheader("策略表现")
@@ -195,7 +204,7 @@ if st.button("加载期权链"):
             puts["到期日"], puts["DTE"] = expiry, dte
             puts = puts[(puts["strike"] >= spot * .85) & (puts["strike"] <= spot * .97)]
             puts["spread_pct"] = (puts["ask"] - puts["bid"]) / ((puts["ask"] + puts["bid"]) / 2).replace(0, np.nan)
-            puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & (puts["volume"].fillna(0) > 0) & (puts["spread_pct"] <= 0.25)]
+            puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & ((puts["volume"].fillna(0) > 0) | (puts["openInterest"].fillna(0) > 0)) & (puts["spread_pct"] <= 0.25)]
             if puts.empty:
                 continue
             puts["中间价"] = (puts["bid"] + puts["ask"]) / 2
@@ -210,7 +219,7 @@ if st.button("加载期权链"):
             st.dataframe(view.rename(columns={"strike":"行权价","bid":"Bid","ask":"Ask","impliedVolatility":"IV","volume":"成交量","openInterest":"未平仓量"}), use_container_width=True)
             st.caption("年化为简单毛估算，未扣费用/税费/滑点，不代表可成交报价或预期回报。")
         else:
-            st.info("未取得符合条件且有正 Bid 与成交量的合约。")
+            st.info("未取得符合条件且通过基础流动性过滤的合约（需有成交量或未平仓量）。")
     except Exception as exc:
         st.warning(f"期权链暂时不可用：{exc}")
 
