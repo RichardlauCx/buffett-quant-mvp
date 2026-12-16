@@ -14,7 +14,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container{padding-left:.8rem;padding-right:.8rem}[data-testid="stMetricValue"]{font-size:1.35rem}h1{font-size:1.65rem!important}}
 </style>""", unsafe_allow_html=True)
 with st.expander("🧭 三步使用引导", expanded=False):
-    st.markdown("1. 定标的与测算资金：在侧栏选择股票池、回测区间和模拟资金。\\n2. 读懂趋势过滤与折价/高波增强：增强信号只是研究权重提示，不代表低风险或估值便宜。\\n3. 先模拟盘验证：核对行情日期、期权报价质量和交易假设，再考虑极小规模人工验证。")
+    st.markdown("1. 定标的与测算资金：在侧栏选择股票池、回测区间和模拟资金。\n2. 读懂趋势过滤与折价/高波增强：增强信号只是研究权重提示，不代表低风险或估值便宜。\n3. 先模拟盘验证：核对行情日期、期权报价质量和交易假设，再考虑极小规模人工验证。")
 try:
     _ua = st.context.headers.get("User-Agent", "").lower()
     _mobile = any(x in _ua for x in ("iphone", "android", "mobile", "ipad"))
@@ -147,17 +147,31 @@ st.plotly_chart(fig, use_container_width=True)
 
 st.subheader("最新信号")
 st.caption(f"最近行情日期：{prices.index[-1].date()}。收盘后生成信号，回测按下一交易日执行。")
-st.dataframe(signals.style.format({
-    "收盘价": "${:,.2f}", "距60日高点回撤(%)": "{:.1f}", "20日年化波动率(%)": "{:.1f}",
-    "波动率分位(%)": "{:.0f}", "目标权重(%)": "{:.1f}", "T+1执行权重(%)": "{:.1f}"
-}), use_container_width=True)
+if _view.startswith("📱"):
+    for _symbol, _row in signals.iterrows():
+        with st.container(border=True):
+            st.markdown(f"**{_symbol}** · 趋势：{_row['趋势过滤']} · 增强：{_row['增强触发']}")
+            st.metric("目标权重", f"{_row['目标权重(%)']:.1f}%")
+            st.caption(f"收盘 ${_row['收盘价']:,.2f} · 60日回撤 {_row['距60日高点回撤(%)']:.1f}% · 波动率分位 {_row['波动率分位(%)']:.0f}%")
+else:
+    st.dataframe(signals.style.format({
+        "收盘价": "${:,.2f}", "距60日高点回撤(%)": "{:.1f}", "20日年化波动率(%)": "{:.1f}",
+        "波动率分位(%)": "{:.0f}", "目标权重(%)": "{:.1f}", "T+1执行权重(%)": "{:.1f}"
+    }), use_container_width=True)
 
 st.subheader("资金与整数股数测算")
 allocation = signals[["收盘价", "目标权重(%)"]].copy()
 allocation["目标金额"] = allocation["目标权重(%)"] / 100 * capital
 allocation["整数股数"] = np.floor(allocation["目标金额"] / allocation["收盘价"].replace(0, np.nan)).fillna(0).astype(int)
 allocation["预计占用"] = allocation["整数股数"] * allocation["收盘价"]
-st.dataframe(allocation.style.format({"收盘价": "${:,.2f}", "目标权重(%)": "{:.1f}", "目标金额": "${:,.0f}", "预计占用": "${:,.2f}"}), use_container_width=True)
+if _view.startswith("📱"):
+    for _symbol, _row in allocation.iterrows():
+        with st.container(border=True):
+            st.markdown(f"**{_symbol}** · 目标金额 ${_row['目标金额']:,.0f}")
+            st.metric("参考整数股数", f"{_row['整数股数']} 股")
+            st.caption(f"预计占用 ${_row['预计占用']:,.2f} · 收盘价 ${_row['收盘价']:,.2f}")
+else:
+    st.dataframe(allocation.style.format({"收盘价": "${:,.2f}", "目标权重(%)": "{:.1f}", "目标金额": "${:,.0f}", "预计占用": "${:,.2f}"}), use_container_width=True)
 st.caption("整数股数按最新收盘价估算，不含费用、滑点、税费及盘中价格变化。")
 
 st.subheader("现金担保 Put 期权观察")
