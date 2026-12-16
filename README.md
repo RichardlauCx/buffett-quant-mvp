@@ -21,7 +21,7 @@ GitHub Actions runs `daily_notifier.py` on a weekday schedule. The cron is UTC a
 - Optional `SERVERCHAN_SENDKEY` for Server酱
 - Optional `WECOM_WEBHOOK_URL` for a WeCom group bot
 
-At least one channel must be configured. Never commit credentials to this repository.
+At least one channel must be configured for delivery. If none are configured, the scheduled workflow skips delivery without reporting a false send failure. Never commit credentials to this repository.
 
 ## Strategy outline
 
@@ -35,3 +35,11 @@ At least one channel must be configured. Never commit credentials to this reposi
 ## Limitations
 
 The trend gate is a technical proxy, not a fundamental quality or intrinsic-value model. Backtests are assumption-sensitive and do not guarantee future results. Yahoo Finance data and option quotes may be delayed, incomplete, or unavailable. Put metrics are simple gross estimates and ignore fees, taxes, early assignment, broker rules, and execution quality. The app does not connect to a broker or place orders.
+
+
+## Data quality and deployment notes
+
+- Market data is sourced from Yahoo Finance and is not guaranteed to be real-time.
+- The dashboard does not forward-fill missing daily prices; it excludes symbols with insufficient history/coverage or a latest observation more than seven calendar days behind the latest available date.
+- Option-chain candidates are research-only. Bid/ask spread and volume/open-interest checks are basic filters, not proof of executable liquidity.
+- Deploy the root `app.py` on Streamlit Community Cloud using this repository and the `main` branch. Streamlit assigns the final app URL during deployment; it cannot be reliably inferred from the repository name.
