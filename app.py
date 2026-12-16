@@ -3,9 +3,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
+from auth import require_admin
 from datetime import date, timedelta
 
 st.set_page_config(page_title="巴芒内核量化 MVP", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
+require_admin()
 st.title("📈 巴芒内核 × 现代量化")
 st.caption("研究与模拟工具｜趋势过滤、风险预算、现金缓冲与现金担保 Put 观察")
 st.markdown("""<style>
