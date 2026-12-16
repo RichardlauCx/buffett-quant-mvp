@@ -43,3 +43,14 @@ The trend gate is a technical proxy, not a fundamental quality or intrinsic-valu
 - The dashboard does not forward-fill missing daily prices; it excludes symbols with insufficient history/coverage or a latest observation more than seven calendar days behind the latest available date.
 - Option-chain candidates are research-only. Bid/ask spread and volume/open-interest checks are basic filters, not proof of executable liquidity.
 - Deploy the root `app.py` on Streamlit Community Cloud using this repository and the `main` branch. Streamlit assigns the final app URL during deployment; it cannot be reliably inferred from the repository name.
+
+
+## Product direction
+
+The confirmed roadmap is a global, balanced research and paper-trading platform with a moderate-risk profile and no broker connection. See [Product Architecture](docs/PRODUCT_ARCHITECTURE.md) for the module plan, rollout sequence, guardrails and current limitations.
+
+The initial global symbol registry includes common Yahoo Finance suffix conventions for the US, Canada, UK, Germany, France, Japan, Hong Kong, Shanghai and Shenzhen. This is symbol normalization only; each market still requires independent validation of price coverage, corporate actions, FX, calendars and data freshness. Run deterministic tests with:
+
+```bash
+python -m unittest discover -s tests -v
+```
