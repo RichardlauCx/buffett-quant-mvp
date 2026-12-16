@@ -29,7 +29,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Compile Python sources
-        run: python -m compileall -q app.py daily_notifier.py
+        run: python -m compileall -q app.py daily_notifier.py platform_config.py market_universe.py tests
+      - name: Run deterministic unit tests
+        run: python -m unittest discover -s tests -v
 
   daily-signal:
     if: github.event_name != 'push'
