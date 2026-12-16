@@ -5,9 +5,22 @@ import streamlit as st
 import yfinance as yf
 from datetime import date, timedelta
 
-st.set_page_config(page_title="巴芒内核量化 MVP", page_icon="📈", layout="wide")
+st.set_page_config(page_title="巴芒内核量化 MVP", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
 st.title("📈 巴芒内核 × 现代量化")
 st.caption("研究与模拟工具｜趋势过滤、风险预算、现金缓冲与现金担保 Put 观察")
+st.markdown("""<style>
+.block-container{padding-top:1.2rem;padding-bottom:2rem}
+.metric-card{border:1px solid rgba(128,128,128,.25);border-radius:12px;padding:12px;margin:5px 0}
+@media(max-width:700px){.block-container{padding-left:.8rem;padding-right:.8rem}[data-testid="stMetricValue"]{font-size:1.35rem}h1{font-size:1.65rem!important}}
+</style>""", unsafe_allow_html=True)
+with st.expander("🧭 三步使用引导", expanded=False):
+    st.markdown("1. 定标的与测算资金：在侧栏选择股票池、回测区间和模拟资金。\\n2. 读懂趋势过滤与折价/高波增强：增强信号只是研究权重提示，不代表低风险或估值便宜。\\n3. 先模拟盘验证：核对行情日期、期权报价质量和交易假设，再考虑极小规模人工验证。")
+try:
+    _ua = st.context.headers.get("User-Agent", "").lower()
+    _mobile = any(x in _ua for x in ("iphone", "android", "mobile", "ipad"))
+except Exception:
+    _mobile = False
+_view = st.sidebar.radio("展示模式", ["📱 手机精简视图", "🖥️ 桌面完整视图"], index=0 if _mobile else 1)
 
 DEFAULT = "MSFT, AAPL, COST, UNH, V, JPM, BRK-B"
 with st.sidebar:
@@ -15,7 +28,7 @@ with st.sidebar:
     tickers = list(dict.fromkeys(x.strip().upper() for x in st.text_input("股票池", DEFAULT).split(",") if x.strip()))
     start = st.date_input("回测开始", date(2019, 1, 1))
     end = st.date_input("回测结束（不含）", date.today() + timedelta(days=1))
-    capital = st.number_input("模拟资金（USD）", 1000, 100000000, 100000, 5000)
+    capital = st.number_input("模拟资金（USD）", 1000, 100000000, 50000, 5000)
     frequency = st.selectbox("调仓频率", ["每日", "每周", "每月"], index=1)
     rf = st.slider("现金年化收益假设（%）", 0.0, 6.0, 3.8, 0.1) / 100
     stock_cap = st.slider("单票上限（%）", 5, 40, 20, 1) / 100
@@ -167,7 +180,8 @@ if st.button("加载期权链"):
                 continue
             puts["到期日"], puts["DTE"] = expiry, dte
             puts = puts[(puts["strike"] >= spot * .85) & (puts["strike"] <= spot * .97)]
-            puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & (puts["volume"].fillna(0) > 0)]
+            puts["spread_pct"] = (puts["ask"] - puts["bid"]) / ((puts["ask"] + puts["bid"]) / 2).replace(0, np.nan)
+            puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & (puts["volume"].fillna(0) > 0) & (puts["spread_pct"] <= 0.25)]
             if puts.empty:
                 continue
             puts["中间价"] = (puts["bid"] + puts["ask"]) / 2

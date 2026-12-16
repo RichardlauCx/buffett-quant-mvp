@@ -37,6 +37,44 @@ def main():
     if not rows:
         raise RuntimeError("Insufficient valid history for all symbols.")
     table = pd.DataFrame(rows)
+    # Research-only candidate scan: 25-50 DTE, roughly 8% OTM, basic liquidity/spread checks.
+    put_lines = []
+    for row in rows:
+        if row["Trend"] != "PASS" or row["Enhancement"] != "TRIGGER":
+            continue
+        symbol, spot = row["Ticker"], float(row["Close"])
+        try:
+            chain = yf.Ticker(symbol)
+            candidates = []
+            for expiry in chain.options:
+                dte = (pd.Timestamp(expiry).date() - pd.Timestamp.utcnow().date()).days
+                if not 25 <= dte <= 50:
+                    continue
+                puts = chain.option_chain(expiry).puts.copy()
+                if puts.empty:
+                    continue
+                puts["mid"] = (puts["bid"] + puts["ask"]) / 2
+                puts["spread_pct"] = (puts["ask"] - puts["bid"]) / puts["mid"].replace(0, np.nan)
+                puts = puts[(puts["strike"] >= spot * 0.90) & (puts["strike"] <= spot * 0.94)]
+                puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & (puts["spread_pct"] <= 0.25)]
+                puts = puts[(puts["volume"].fillna(0) > 0) | (puts["openInterest"].fillna(0) > 0)]
+                if not puts.empty:
+                    puts["expiry"] = expiry
+                    puts["dte"] = dte
+                    candidates.append(puts)
+            if candidates:
+                opts = pd.concat(candidates, ignore_index=True)
+                opts["otm_pct"] = (opts["strike"] / spot - 1) * 100
+                opts["cash_collateral"] = opts["strike"] * 100
+                opts["premium_per_contract"] = opts["mid"] * 100
+                opts["gross_annualized_pct"] = opts["mid"] / opts["strike"] * 365 / opts["dte"] * 100
+                best = opts.sort_values(["spread_pct", "dte"]).iloc[0]
+                put_lines.append(f"{symbol}: exp {best['expiry']}, {int(best['dte'])} DTE, strike ${best['strike']:.2f}, mid ${best['mid']:.2f}, collateral ${best['cash_collateral']:,.0f}, gross simple annualized {best['gross_annualized_pct']:.1f}%")
+            else:
+                put_lines.append(f"{symbol}: no candidate passed the basic quote/liquidity filters.")
+        except Exception as exc:
+            put_lines.append(f"{symbol}: option chain unavailable ({type(exc).__name__}).")
+    put_section = "\\n\\nPut candidates (research only; verify live quotes manually):\\n" + ("\\n".join(put_lines) if put_lines else "No enhanced trend-pass names today.")
     stamp = close.index[-1].date().isoformat()
     body = ("Buffett Quant MVP — Daily Research Brief (" + stamp + ")\n\n"
             "Research signal only; not an order or investment recommendation.\n"
@@ -46,7 +84,7 @@ def main():
                 "60D high drawdown": lambda x: f"{x:.1%}",
                 "20D ann. vol": lambda x: f"{x:.1%}",
                 "Vol percentile": lambda x: f"{x:.0%}" if pd.notna(x) else "n/a"}) +
-            "\n\nRules: close > 120D SMA and 120D momentum > -5%; enhancement at 60D drawdown <= -8% or 20D volatility percentile >= 65%.\n"
+            "\n\nRules: close > 120D SMA and 120D momentum > -5%; enhancement at 60D drawdown <= -8% or 20D volatility percentile >= 65%." + put_section + "\n"
             "No broker connection or automated orders. Quotes and signals may be delayed.")
     subject = "Buffett Quant Daily Brief — " + stamp
     sent = []

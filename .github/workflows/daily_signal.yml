@@ -1,8 +1,10 @@
 name: Daily Buffett Quant Signal
 
 on:
+  push:
+    branches: [main, mvp/production-hardening]
   schedule:
-    # 01:30 UTC; local New York execution time shifts by one hour at DST.
+    # 01:30 UTC Tue-Sat = 09:30 China time; after the prior US trading session.
     - cron: "30 1 * * 2-6"
   workflow_dispatch:
 
@@ -14,7 +16,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile Python sources
+        run: python -m compileall -q app.py daily_notifier.py
+
   daily-signal:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
