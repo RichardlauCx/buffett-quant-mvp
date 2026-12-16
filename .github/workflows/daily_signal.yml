@@ -2,7 +2,7 @@ name: Daily Buffett Quant Signal
 
 on:
   push:
-    branches: [main, mvp/production-hardening, mvp/data-quality-hardening]
+    branches: [main, mvp/production-hardening, mvp/data-quality-hardening, product/global-paper-foundation]
   schedule:
     # 01:30 UTC Tue-Sat = 09:30 China time; after the prior US trading session.
     - cron: "30 1 * * 2-6"
