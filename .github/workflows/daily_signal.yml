@@ -43,7 +43,22 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Check notification configuration
+        id: preflight
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+        run: |
+          if { [ -n "$SMTP_USER" ] && [ -n "$SMTP_PASS" ] && [ -n "$RECIPIENT_EMAIL" ]; } || [ -n "$SERVERCHAN_SENDKEY" ] || [ -n "$WECOM_WEBHOOK_URL" ]; then
+            echo "has_channel=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_channel=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Generate and send daily brief
+        if: steps.preflight.outputs.has_channel == 'true'
         env:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
@@ -53,3 +68,6 @@ jobs:
           SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
           WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
         run: python daily_notifier.py
+      - name: Explain skipped notification
+        if: steps.preflight.outputs.has_channel != 'true'
+        run: echo "No notification secrets configured; skipped delivery without failing the workflow."
