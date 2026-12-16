@@ -54,3 +54,24 @@ The initial global symbol registry includes common Yahoo Finance suffix conventi
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+
+## Administrator access
+
+The Streamlit app uses one administrator account and fails closed until credentials are configured. Credentials must be stored only in Streamlit Community Cloud Secrets, never in Git.
+
+In **App settings → Secrets**, configure:
+
+```toml
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD_HASH = "paste-a-generated-hash-here"
+AUTH_SESSION_TTL_SECONDS = "43200"
+```
+
+Generate a salted PBKDF2-HMAC-SHA256 hash locally:
+
+```bash
+python -c "from getpass import getpass; from auth import hash_password; print(hash_password(getpass('New admin password: ')))"
+```
+
+Use a unique password with at least 14 characters. Keep the plaintext password in a password manager; paste only the generated hash into Streamlit Secrets. The app supports one administrator, not multi-user accounts or role management. This app-level login does not replace restricting access to the Streamlit deployment and GitHub repository.
