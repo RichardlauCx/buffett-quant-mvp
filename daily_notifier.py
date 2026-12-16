@@ -74,7 +74,7 @@ def main():
                 put_lines.append(f"{symbol}: no candidate passed the basic quote/liquidity filters.")
         except Exception as exc:
             put_lines.append(f"{symbol}: option chain unavailable ({type(exc).__name__}).")
-    put_section = "\\n\\nPut candidates (research only; verify live quotes manually):\\n" + ("\\n".join(put_lines) if put_lines else "No enhanced trend-pass names today.")
+    put_section = "\n\nPut candidates (research only; verify live quotes manually):\n" + ("\n".join(put_lines) if put_lines else "No enhanced trend-pass names today.")
     stamp = close.index[-1].date().isoformat()
     body = ("Buffett Quant MVP — Daily Research Brief (" + stamp + ")\n\n"
             "Research signal only; not an order or investment recommendation.\n"
