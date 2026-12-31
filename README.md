@@ -64,3 +64,16 @@ The dashboard now lets you select one market per backtest and normalizes common 
 ## Backtest engine and validation
 
 Portfolio calculations live in the provider-independent `strategy_engine.py` module. Deterministic tests cover next-session signal application, exposure caps, transaction-cost impact, fixed-share buy-and-hold benchmark construction and incomplete price-panel rejection. GitHub Actions compiles the Python sources and runs the test suite on pushes to the default branch.
+
+## Persistent paper account
+
+The app includes a password-gated simulated trading ledger. It records user-entered simulated fills only; it does not connect to a broker or place live orders.
+
+For a hosted deployment, configure these Streamlit secrets (never commit them to Git):
+- `APP_PASSWORD`: private access password for the paper account.
+- `DATABASE_URL`: PostgreSQL connection string for durable storage (the driver is psycopg 3).
+- `PAPER_ACCOUNT_ID`: optional account namespace; defaults to `owner`. Each market gets a separate account and currency.
+
+The ledger is append-only and enforces idempotency keys, cash sufficiency, no short sales, and immutable market/currency per account. It reports cash, holdings, realized/unrealized P&L and recent fills. Initial cash is set only when an account is first created; changing the sidebar capital later does not reset the account.
+
+**Important:** the app intentionally keeps online paper-account writes disabled unless both `APP_PASSWORD` and a PostgreSQL `DATABASE_URL` are configured. Local SQLite is available to developers, but must not be treated as durable storage on ephemeral cloud hosting. Keep the deployed app private and do not share the access password.
