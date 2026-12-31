@@ -17,6 +17,12 @@ def main():
     if isinstance(close, pd.Series):
         close = close.to_frame()
     close = close.sort_index().ffill()
+    latest_session = pd.Timestamp(close.index[-1]).date()
+    new_york_today = pd.Timestamp.now(tz="America/New_York").date()
+    if (new_york_today - latest_session).days > 4:
+        raise RuntimeError(
+            f"Latest market data is stale ({latest_session}); refusing to send an outdated signal."
+        )
     rows = []
     for symbol in close.columns:
         p = close[symbol].dropna()
@@ -47,7 +53,7 @@ def main():
             chain = yf.Ticker(symbol)
             candidates = []
             for expiry in chain.options:
-                dte = (pd.Timestamp(expiry).date() - pd.Timestamp.utcnow().date()).days
+                dte = (pd.Timestamp(expiry).date() - pd.Timestamp.now(tz="America/New_York").date()).days
                 if not 25 <= dte <= 50:
                     continue
                 puts = chain.option_chain(expiry).puts.copy()
