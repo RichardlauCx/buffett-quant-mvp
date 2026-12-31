@@ -6,6 +6,7 @@ import yfinance as yf
 from datetime import date, timedelta
 
 from platform_config import DEFAULT_PROFILE, DEFAULT_RISK_LIMITS
+from market_universe import MARKETS, normalize_symbol
 from strategy_engine import performance_metrics, run_backtest
 
 st.set_page_config(page_title="巴芒内核量化 MVP", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
@@ -28,10 +29,26 @@ _view = st.sidebar.radio("展示模式", ["📱 手机精简视图", "🖥️ �
 DEFAULT = "MSFT, AAPL, COST, UNH, V, JPM, BRK-B"
 with st.sidebar:
     st.header("策略设置")
-    tickers = list(dict.fromkeys(x.strip().upper() for x in st.text_input("股票池", DEFAULT).split(",") if x.strip()))
+    market_code = st.selectbox(
+        "市场范围（单一市场回测）",
+        list(MARKETS.keys()),
+        index=0,
+        format_func=lambda code: f"{MARKETS[code].name} · {MARKETS[code].currency}",
+    )
+    raw_symbols = [x.strip() for x in st.text_input(
+        "股票代码（逗号分隔）",
+        DEFAULT if market_code == "US" else "",
+        placeholder="例如：7203, 9984（日本）",
+    ).split(",") if x.strip()]
+    try:
+        tickers = list(dict.fromkeys(normalize_symbol(symbol, market_code) for symbol in raw_symbols))
+    except ValueError as exc:
+        st.error(str(exc))
+        st.stop()
+    market_currency = MARKETS[market_code].currency
     start = st.date_input("回测开始", date(2019, 1, 1))
     end = st.date_input("回测结束（不含）", date.today() + timedelta(days=1))
-    capital = st.number_input("模拟资金（USD）", 1000, 100000000, int(DEFAULT_PROFILE.initial_capital), 5000)
+    capital = st.number_input(f"模拟资金（{market_currency}）", 1000, 100000000, int(DEFAULT_PROFILE.initial_capital), 5000)
     frequency = st.selectbox("调仓频率", ["每日", "每周", "每月"], index=1)
     rf = st.slider("现金年化收益假设（%）", 0.0, 6.0, 3.8, 0.1) / 100
     stock_cap = st.slider("单票上限（%）", 5, 40, int(DEFAULT_RISK_LIMITS.max_single_position * 100), 1) / 100
@@ -83,7 +100,7 @@ if len(prices) < 130:
     st.error("统一交易日历后，完整行情不足 130 个交易日；请减少标的或扩大日期区间。")
     st.stop()
 
-st.caption(f"数据源：Yahoo Finance（非交易所实时行情）｜最近有效行情：{prices.index.max().date()}｜有效标的：{len(prices.columns)}")
+st.caption(f"数据源：Yahoo Finance（非交易所实时行情）｜市场：{MARKETS[market_code].name}｜计价币种：{market_currency}｜最近有效行情：{prices.index.max().date()}｜有效标的：{len(prices.columns)}")
 result = run_backtest(
     prices,
     frequency=frequency,
@@ -147,44 +164,47 @@ else:
 st.caption("整数股数按最新收盘价估算，不含费用、滑点、税费及盘中价格变化。")
 
 st.subheader("现金担保 Put 期权观察")
-symbol = st.selectbox("标的", prices.columns.tolist())
-spot = float(prices[symbol].dropna().iloc[-1])
-st.write(f"{symbol} 参考现价：${spot:,.2f}。筛选 20–60 DTE、行权价为现价 85%–97% 的 Put。")
-if st.button("加载期权链"):
-    rows = []
-    try:
-        option_ticker = yf.Ticker(symbol)
-        from datetime import datetime
-        today = date.today()
-        for expiry in option_ticker.options:
-            exp = datetime.strptime(expiry, "%Y-%m-%d").date()
-            dte = (exp - today).days
-            if not 20 <= dte <= 60:
-                continue
-            puts = option_ticker.option_chain(expiry).puts.copy()
-            if puts.empty:
-                continue
-            puts["到期日"], puts["DTE"] = expiry, dte
-            puts = puts[(puts["strike"] >= spot * .85) & (puts["strike"] <= spot * .97)]
-            puts["spread_pct"] = (puts["ask"] - puts["bid"]) / ((puts["ask"] + puts["bid"]) / 2).replace(0, np.nan)
-            puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & ((puts["volume"].fillna(0) > 0) | (puts["openInterest"].fillna(0) > 0)) & (puts["spread_pct"] <= 0.25)]
-            if puts.empty:
-                continue
-            puts["中间价"] = (puts["bid"] + puts["ask"]) / 2
-            puts["折价(%)"] = (puts["strike"] / spot - 1) * 100
-            puts["权利金/张"] = puts["中间价"] * 100
-            puts["现金担保额"] = puts["strike"] * 100
-            puts["毛年化权利金率(%)"] = puts["中间价"] / puts["strike"] * 365 / dte * 100
-            rows.append(puts)
-        if rows:
-            options = pd.concat(rows, ignore_index=True)
-            view = options[["到期日", "DTE", "strike", "bid", "ask", "中间价", "impliedVolatility", "折价(%)", "权利金/张", "现金担保额", "毛年化权利金率(%)", "volume", "openInterest"]]
-            st.dataframe(view.rename(columns={"strike":"行权价","bid":"Bid","ask":"Ask","impliedVolatility":"IV","volume":"成交量","openInterest":"未平仓量"}), use_container_width=True)
-            st.caption("年化为简单毛估算，未扣费用/税费/滑点，不代表可成交报价或预期回报。")
-        else:
-            st.info("未取得符合条件且通过基础流动性过滤的合约（需有成交量或未平仓量）。")
-    except Exception as exc:
-        st.warning(f"期权链暂时不可用：{exc}")
+if market_code != "US":
+    st.info("当前期权链模块仅针对美国市场；其他市场暂不展示期权合约，避免将不兼容的合约规格或报价误用于测算。")
+else:
+    symbol = st.selectbox("标的", prices.columns.tolist())
+    spot = float(prices[symbol].dropna().iloc[-1])
+    st.write(f"{symbol} 参考现价：${spot:,.2f}。筛选 20–60 DTE、行权价为现价 85%–97% 的 Put。")
+    if st.button("加载期权链"):
+        rows = []
+        try:
+            option_ticker = yf.Ticker(symbol)
+            from datetime import datetime
+            today = date.today()
+            for expiry in option_ticker.options:
+                exp = datetime.strptime(expiry, "%Y-%m-%d").date()
+                dte = (exp - today).days
+                if not 20 <= dte <= 60:
+                    continue
+                puts = option_ticker.option_chain(expiry).puts.copy()
+                if puts.empty:
+                    continue
+                puts["到期日"], puts["DTE"] = expiry, dte
+                puts = puts[(puts["strike"] >= spot * .85) & (puts["strike"] <= spot * .97)]
+                puts["spread_pct"] = (puts["ask"] - puts["bid"]) / ((puts["ask"] + puts["bid"]) / 2).replace(0, np.nan)
+                puts = puts[(puts["bid"] > 0) & (puts["ask"] >= puts["bid"]) & ((puts["volume"].fillna(0) > 0) | (puts["openInterest"].fillna(0) > 0)) & (puts["spread_pct"] <= 0.25)]
+                if puts.empty:
+                    continue
+                puts["中间价"] = (puts["bid"] + puts["ask"]) / 2
+                puts["折价(%)"] = (puts["strike"] / spot - 1) * 100
+                puts["权利金/张"] = puts["中间价"] * 100
+                puts["现金担保额"] = puts["strike"] * 100
+                puts["毛年化权利金率(%)"] = puts["中间价"] / puts["strike"] * 365 / dte * 100
+                rows.append(puts)
+            if rows:
+                options = pd.concat(rows, ignore_index=True)
+                view = options[["到期日", "DTE", "strike", "bid", "ask", "中间价", "impliedVolatility", "折价(%)", "权利金/张", "现金担保额", "毛年化权利金率(%)", "volume", "openInterest"]]
+                st.dataframe(view.rename(columns={"strike":"行权价","bid":"Bid","ask":"Ask","impliedVolatility":"IV","volume":"成交量","openInterest":"未平仓量"}), use_container_width=True)
+                st.caption("年化为简单毛估算，未扣费用/税费/滑点，不代表可成交报价或预期回报。")
+            else:
+                st.info("未取得符合条件且通过基础流动性过滤的合约（需有成交量或未平仓量）。")
+        except Exception as exc:
+            st.warning(f"期权链暂时不可用：{exc}")
 
 with st.expander("策略定义、假设与风险提示"):
     st.markdown("""
