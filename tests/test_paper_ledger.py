@@ -15,7 +15,7 @@ class PaperLedgerTests(unittest.TestCase):
         snap = self.ledger.snapshot("test", {"AAPL": 110})
         self.assertAlmostEqual(snap["cash"], 9_478)
         self.assertAlmostEqual(snap["realized_pnl"], 78.6)
-        self.assertAlmostEqual(snap["unrealized_pnl"], 39.6)
+        self.assertAlmostEqual(snap["unrealized_pnl"], 59.4)
         self.assertAlmostEqual(snap["nav"], 10_138)
 
     def test_idempotency(self):
