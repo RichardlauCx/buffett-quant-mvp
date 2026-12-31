@@ -39,6 +39,7 @@ with st.sidebar:
         "股票代码（逗号分隔）",
         DEFAULT if market_code == "US" else "",
         placeholder="例如：7203, 9984（日本）",
+        key=f"symbols_{market_code}",
     ).split(",") if x.strip()]
     try:
         tickers = list(dict.fromkeys(normalize_symbol(symbol, market_code) for symbol in raw_symbols))
@@ -101,6 +102,7 @@ if len(prices) < 130:
     st.stop()
 
 st.caption(f"数据源：Yahoo Finance（非交易所实时行情）｜市场：{MARKETS[market_code].name}｜计价币种：{market_currency}｜最近有效行情：{prices.index.max().date()}｜有效标的：{len(prices.columns)}")
+st.info(f"当前仅运行单一市场组合，所有价格和模拟资金均以 {market_currency} 计价；尚未进行跨市场 FX 换汇与汇率风险核算。")
 result = run_backtest(
     prices,
     frequency=frequency,
