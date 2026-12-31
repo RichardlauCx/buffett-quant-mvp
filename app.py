@@ -5,6 +5,9 @@ import streamlit as st
 import yfinance as yf
 from datetime import date, timedelta
 
+from platform_config import DEFAULT_PROFILE, DEFAULT_RISK_LIMITS
+from strategy_engine import performance_metrics, run_backtest
+
 st.set_page_config(page_title="巴芒内核量化 MVP", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
 st.title("📈 巴芒内核 × 现代量化")
 st.caption("研究与模拟工具｜趋势过滤、风险预算、现金缓冲与现金担保 Put 观察")
@@ -28,10 +31,10 @@ with st.sidebar:
     tickers = list(dict.fromkeys(x.strip().upper() for x in st.text_input("股票池", DEFAULT).split(",") if x.strip()))
     start = st.date_input("回测开始", date(2019, 1, 1))
     end = st.date_input("回测结束（不含）", date.today() + timedelta(days=1))
-    capital = st.number_input("模拟资金（USD）", 1000, 100000000, 50000, 5000)
+    capital = st.number_input("模拟资金（USD）", 1000, 100000000, int(DEFAULT_PROFILE.initial_capital), 5000)
     frequency = st.selectbox("调仓频率", ["每日", "每周", "每月"], index=1)
     rf = st.slider("现金年化收益假设（%）", 0.0, 6.0, 3.8, 0.1) / 100
-    stock_cap = st.slider("单票上限（%）", 5, 40, 20, 1) / 100
+    stock_cap = st.slider("单票上限（%）", 5, 40, int(DEFAULT_RISK_LIMITS.max_single_position * 100), 1) / 100
     total_cap = st.slider("总股票仓位上限（%）", 10, 100, 90, 5) / 100
     dip = -st.slider("距 60 日高点回撤触发（%）", 3, 25, 8, 1) / 100
     vol_q = st.slider("20 日波动率历史分位触发（%）", 50, 95, 65, 5) / 100
@@ -47,67 +50,6 @@ def get_prices(symbols, start_date, end_date):
     if isinstance(close, pd.Series):
         close = close.to_frame(name=symbols[0])
     return close.sort_index().dropna(how="all")
-
-def backtest(prices):
-    returns = prices.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).fillna(0)
-    ma120 = prices.rolling(120, min_periods=120).mean()
-    momentum = prices.pct_change(120)
-    trend = (prices > ma120) & (momentum > -0.05)
-    drawdown = prices / prices.rolling(60, min_periods=20).max() - 1
-    vol20 = returns.rolling(20, min_periods=20).std() * np.sqrt(252)
-    vol_rank = vol20.rolling(252, min_periods=60).apply(lambda x: pd.Series(x).rank(pct=True).iloc[-1], raw=True)
-    enhanced = (drawdown <= dip) | (vol_rank >= vol_q)
-    targets = pd.DataFrame(0.0, index=prices.index, columns=prices.columns)
-    if frequency == "每日":
-        rebalance = np.ones(len(prices), dtype=bool)
-    else:
-        periods = prices.index.to_period("W-FRI" if frequency == "每周" else "M")
-        rebalance = np.asarray(periods != periods.shift(1))
-    current = pd.Series(0.0, index=prices.columns)
-    for i, dt in enumerate(prices.index):
-        if rebalance[i]:
-            eligible = trend.loc[dt].fillna(False)
-            names = eligible[eligible].index
-            desired = pd.Series(0.0, index=prices.columns)
-            if len(names):
-                base = min(1 / len(names), stock_cap)
-                for symbol in names:
-                    desired[symbol] = min(base * (boost if bool(enhanced.loc[dt, symbol]) else 1), stock_cap)
-                if desired.sum() > total_cap:
-                    desired *= total_cap / desired.sum()
-            current = desired
-        targets.loc[dt] = current
-    weights = targets.shift(1).fillna(0)
-    turnover = weights.diff().abs().sum(axis=1)
-    turnover.iloc[0] = weights.iloc[0].abs().sum()
-    daily_rf = (1 + rf) ** (1 / 252) - 1
-    cash = (1 - weights.sum(axis=1)).clip(0, 1)
-    strategy_ret = (weights * returns).sum(axis=1) + cash * daily_rf - turnover * cost_bps / 10000
-    # True equal-dollar buy-and-hold: fixed share counts established at inception.
-    benchmark_nav = prices.div(prices.iloc[0]).mean(axis=1)
-    benchmark_ret = benchmark_nav.pct_change().fillna(0.0)
-    nav = (1 + strategy_ret).cumprod()
-    benchmark_nav = (1 + benchmark_ret).cumprod()
-    signals = pd.DataFrame({
-        "收盘价": prices.iloc[-1],
-        "趋势过滤": trend.iloc[-1].map({True: "通过", False: "观望"}),
-        "距60日高点回撤(%)": drawdown.iloc[-1] * 100,
-        "20日年化波动率(%)": vol20.iloc[-1] * 100,
-        "波动率分位(%)": vol_rank.iloc[-1] * 100,
-        "增强触发": enhanced.iloc[-1].map({True: "触发", False: "否"}),
-        "目标权重(%)": targets.iloc[-1] * 100,
-        "T+1执行权重(%)": weights.iloc[-1] * 100,
-    })
-    return nav, benchmark_nav, strategy_ret, benchmark_ret, cash, signals
-
-def stats(nav, ret):
-    years = max(len(ret) / 252, 0.01)
-    cagr = nav.iloc[-1] ** (1 / years) - 1
-    vol = ret.std() * np.sqrt(252)
-    daily_rf = (1 + rf) ** (1 / 252) - 1
-    sharpe = ((ret - daily_rf).mean() / ret.std() * np.sqrt(252)) if ret.std() else np.nan
-    mdd = (nav / nav.cummax() - 1).min()
-    return cagr, vol, sharpe, mdd, nav.iloc[-1]
 
 if not tickers:
     st.error("请输入至少一个股票代码。")
@@ -136,15 +78,36 @@ if dropped:
 if prices.empty:
     st.error("没有可回测的有效标的。")
     st.stop()
+prices = prices.dropna(how="any")
+if len(prices) < 130:
+    st.error("统一交易日历后，完整行情不足 130 个交易日；请减少标的或扩大日期区间。")
+    st.stop()
 
 st.caption(f"数据源：Yahoo Finance（非交易所实时行情）｜最近有效行情：{prices.index.max().date()}｜有效标的：{len(prices.columns)}")
-nav, bench_nav, ret, bench_ret, cash, signals = backtest(prices)
-s, b = stats(nav, ret), stats(bench_nav, bench_ret)
+result = run_backtest(
+    prices,
+    frequency=frequency,
+    cash_rate=rf,
+    max_single=stock_cap,
+    max_gross=total_cap,
+    drawdown_trigger=dip,
+    volatility_percentile=vol_q,
+    enhancement_multiple=boost,
+    one_way_cost=cost_bps / 10000,
+)
+nav = result.strategy_nav
+bench_nav = result.benchmark_nav
+ret = result.strategy_returns
+bench_ret = result.benchmark_returns
+cash = result.cash_weights
+signals = result.signals
+s = performance_metrics(nav, ret, rf)
+b = performance_metrics(bench_nav, bench_ret, rf)
 st.subheader("策略表现")
 cols = st.columns(5)
 labels = ["CAGR", "Sharpe", "最大回撤", "累计净值", "当前现金权重"]
-values = [f"{s[0]:.2%}", f"{s[2]:.2f}", f"{s[3]:.2%}", f"{s[4]:.2f}x", f"{cash.iloc[-1]:.1%}"]
-deltas = [f"基准 {b[0]:.2%}", f"基准 {b[2]:.2f}", f"基准 {b[3]:.2%}", f"基准 {b[4]:.2f}x", "现金收益按侧栏假设"]
+values = [f"{s['cagr']:.2%}", f"{s['sharpe']:.2f}", f"{s['max_drawdown']:.2%}", f"{s['ending_nav']:.2f}x", f"{cash.iloc[-1]:.1%}"]
+deltas = [f"基准 {b['cagr']:.2%}", f"基准 {b['sharpe']:.2f}", f"基准 {b['max_drawdown']:.2%}", f"基准 {b['ending_nav']:.2f}x", "现金收益按侧栏假设"]
 for c, label, value, delta in zip(cols, labels, values, deltas):
     c.metric(label, value, delta)
 
