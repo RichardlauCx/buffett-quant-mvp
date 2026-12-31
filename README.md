@@ -54,3 +54,12 @@ The initial global symbol registry includes common Yahoo Finance suffix conventi
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+
+## Global market selector (current MVP scope)
+
+The dashboard now lets you select one market per backtest and normalizes common Yahoo Finance ticker suffixes for the supported registry. Portfolio prices and the simulated cash balance are denominated in that selected market's local currency. Cross-market portfolios, FX conversion, FX P&L and FX risk are not implemented yet. The options-chain view is currently US-only. A market suffix registry is not evidence that all symbols or feeds are available or sufficiently reliable.
+
+## Backtest engine and validation
+
+Portfolio calculations live in the provider-independent `strategy_engine.py` module. Deterministic tests cover next-session signal application, exposure caps, transaction-cost impact, fixed-share buy-and-hold benchmark construction and incomplete price-panel rejection. GitHub Actions compiles the Python sources and runs the test suite on pushes to the default branch.
