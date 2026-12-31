@@ -64,4 +64,4 @@ The platform must display breaches and block simulated orders that violate hard 
 
 ## Current limitations
 
-The existing application remains a US-oriented Streamlit research MVP using Yahoo Finance. The new registry and configuration are foundational code only; they do not yet provide validated global data ingestion, FX conversion, persistent paper trading, fundamental scoring, or broker execution. Broker remains `none`.
+The Streamlit research MVP now exposes a single-market selector using the common Yahoo Finance suffix registry. Each run is denominated in the selected market's local currency; cross-market portfolios and FX conversion/risk are not implemented. The options-chain view remains US-only. The data feed is still Yahoo Finance and market coverage has not been independently validated. The deterministic portfolio engine is separated from the UI and covered by CI tests, but persistent paper trading, immutable order/fill ledger, fundamental scoring, point-in-time data, and broker execution remain unimplemented. Broker remains `none`.
