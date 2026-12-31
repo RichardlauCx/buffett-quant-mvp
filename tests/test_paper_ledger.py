@@ -13,10 +13,10 @@ class PaperLedgerTests(unittest.TestCase):
         self.ledger.place_fill("test", idempotency_key="b1", symbol="AAPL", side="BUY", quantity=10, price=100, fee=1)
         self.ledger.place_fill("test", idempotency_key="s1", symbol="AAPL", side="SELL", quantity=4, price=120, fee=1)
         snap = self.ledger.snapshot("test", {"AAPL": 110})
-        self.assertAlmostEqual(snap["cash"], 9_279)
+        self.assertAlmostEqual(snap["cash"], 9_478)
         self.assertAlmostEqual(snap["realized_pnl"], 78.6)
         self.assertAlmostEqual(snap["unrealized_pnl"], 39.6)
-        self.assertAlmostEqual(snap["nav"], 9_978.6)
+        self.assertAlmostEqual(snap["nav"], 10_138)
 
     def test_idempotency(self):
         self.ledger.place_fill("test", idempotency_key="same", symbol="AAPL", side="BUY", quantity=1, price=100)
