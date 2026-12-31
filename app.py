@@ -1,4 +1,6 @@
 import numpy as np
+import os
+import uuid
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -8,6 +10,7 @@ from datetime import date, timedelta
 from platform_config import DEFAULT_PROFILE, DEFAULT_RISK_LIMITS
 from market_universe import MARKETS, normalize_symbol
 from strategy_engine import performance_metrics, run_backtest
+from paper_ledger import PaperLedger, make_engine
 
 st.set_page_config(page_title="巴芒内核量化 MVP", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
 st.title("📈 巴芒内核 × 现代量化")
@@ -225,3 +228,76 @@ with st.expander("策略定义、假设与风险提示"):
 - 期权报价可能延迟、缺失或不可成交；现金担保 Put 仍承担标的下跌风险并可能提前指派。
 - 本工具仅用于研究与模拟，不连接券商、不自动下单，不构成投资建议。
 """)
+
+
+st.divider()
+st.header("🧪 模拟投资账户（Paper Trading）")
+st.caption("只记录模拟成交，不连接券商、不发送真实订单。模拟成交价由操作者填写。")
+try:
+    app_password = st.secrets.get("APP_PASSWORD", os.getenv("APP_PASSWORD", ""))
+    database_url = st.secrets.get("DATABASE_URL", os.getenv("DATABASE_URL", ""))
+    account_base = st.secrets.get("PAPER_ACCOUNT_ID", os.getenv("PAPER_ACCOUNT_ID", "owner"))
+except Exception:
+    app_password, database_url, account_base = os.getenv("APP_PASSWORD", ""), os.getenv("DATABASE_URL", ""), os.getenv("PAPER_ACCOUNT_ID", "owner")
+
+if not app_password:
+    st.warning("模拟账户暂未启用：部署时需配置 APP_PASSWORD 和 DATABASE_URL。未配置持久化数据库前，不开放在线账户写入。")
+elif not database_url:
+    st.warning("已设置访问密码，但尚未配置 PostgreSQL DATABASE_URL。为避免云端重启后模拟交易记录丢失，在线模拟账户保持关闭。")
+else:
+    with st.form("paper_login_form"):
+        entered_password = st.text_input("模拟账户访问密码", type="password")
+        login_clicked = st.form_submit_button("解锁模拟账户")
+    if login_clicked:
+        st.session_state["paper_unlocked"] = (entered_password == app_password)
+    if st.session_state.get("paper_unlocked", False):
+        @st.cache_resource
+        def load_paper_ledger(url):
+            return PaperLedger(make_engine(url))
+        try:
+            paper_ledger = load_paper_ledger(database_url)
+            paper_account_id = f"{account_base}-{market_code}"
+            paper_ledger.ensure_account(paper_account_id, market_code, market_currency, float(capital))
+            marks = {symbol: float(prices[symbol].iloc[-1]) for symbol in prices.columns}
+            paper_snapshot = paper_ledger.snapshot(paper_account_id, marks)
+            st.caption(f"账户：{paper_account_id} · 市场：{market_code} · 币种：{market_currency} · 初始资金仅在首次创建账户时生效")
+            pc = st.columns(5)
+            pc[0].metric("账户净值", f"{paper_snapshot['nav']:,.2f} {market_currency}")
+            pc[1].metric("可用现金", f"{paper_snapshot['cash']:,.2f} {market_currency}")
+            pc[2].metric("持仓市值", f"{paper_snapshot['market_value']:,.2f} {market_currency}")
+            pc[3].metric("已实现盈亏", f"{paper_snapshot['realized_pnl']:,.2f} {market_currency}")
+            pc[4].metric("未实现盈亏", f"{paper_snapshot['unrealized_pnl']:,.2f} {market_currency}")
+            with st.form("paper_fill_form"):
+                fc = st.columns(5)
+                fill_side = fc[0].selectbox("方向", ["BUY", "SELL"])
+                fill_symbol = fc[1].selectbox("标的", sorted(set(prices.columns.tolist()) | {p["symbol"] for p in paper_snapshot["positions"]}))
+                default_fill_price = float(prices[fill_symbol].dropna().iloc[-1]) if fill_symbol in prices.columns else 1.0
+                fill_quantity = fc[2].number_input("股数", min_value=0.0001, value=1.0, step=1.0)
+                fill_price = fc[3].number_input("模拟成交价", min_value=0.0001, value=max(0.0001, default_fill_price), format="%.4f")
+                fill_fee = fc[4].number_input("费用", min_value=0.0, value=0.0, step=0.1)
+                fill_note = st.text_input("交易备注（可选）")
+                submit_fill = st.form_submit_button("记录模拟成交")
+            if submit_fill:
+                try:
+                    paper_ledger.place_fill(paper_account_id, idempotency_key=str(uuid.uuid4()),
+                        symbol=fill_symbol, side=fill_side, quantity=fill_quantity,
+                        price=fill_price, fee=fill_fee, note=fill_note)
+                    st.success("模拟成交已记入不可变交易流水。")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+            holdings = paper_snapshot["positions"]
+            if holdings:
+                st.markdown("**当前持仓**")
+                st.dataframe(pd.DataFrame(holdings), use_container_width=True, hide_index=True)
+            recent = paper_ledger.recent_fills(paper_account_id)
+            if recent:
+                st.markdown("**最近模拟成交（最新在前）**")
+                st.dataframe(pd.DataFrame(recent), use_container_width=True, hide_index=True)
+            if st.button("锁定模拟账户"):
+                st.session_state["paper_unlocked"] = False
+                st.rerun()
+        except Exception as exc:
+            st.error(f"模拟账户暂时不可用，请检查 PostgreSQL 配置：{exc}")
+    else:
+        st.info("请使用部署配置中的访问密码解锁模拟账户。")
