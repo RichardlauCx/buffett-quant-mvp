@@ -123,12 +123,19 @@ signals = result.signals
 s = performance_metrics(nav, ret, rf)
 b = performance_metrics(bench_nav, bench_ret, rf)
 st.subheader("策略表现")
-cols = st.columns(5)
-labels = ["CAGR", "Sharpe", "最大回撤", "累计净值", "当前现金权重"]
-values = [f"{s['cagr']:.2%}", f"{s['sharpe']:.2f}", f"{s['max_drawdown']:.2%}", f"{s['ending_nav']:.2f}x", f"{cash.iloc[-1]:.1%}"]
-deltas = [f"基准 {b['cagr']:.2%}", f"基准 {b['sharpe']:.2f}", f"基准 {b['max_drawdown']:.2%}", f"基准 {b['ending_nav']:.2f}x", "现金收益按侧栏假设"]
+cols = st.columns(6)
+labels = ["CAGR", "Sharpe", "最大回撤", "年化波动率", "累计净值", "当前股票仓位"]
+values = [
+    f"{s['cagr']:.2%}", f"{s['sharpe']:.2f}", f"{s['max_drawdown']:.2%}",
+    f"{s['annual_volatility']:.2%}", f"{s['ending_nav']:.2f}x", f"{1 - cash.iloc[-1]:.1%}",
+]
+deltas = [
+    f"基准 {b['cagr']:.2%}", f"基准 {b['sharpe']:.2f}", f"基准 {b['max_drawdown']:.2%}",
+    f"基准 {b['annual_volatility']:.2%}", f"基准 {b['ending_nav']:.2f}x", "剩余为现金",
+]
 for c, label, value, delta in zip(cols, labels, values, deltas):
     c.metric(label, value, delta)
+st.caption(f"累计模拟交易成本约占初始资金 {result.trading_costs.sum():.2%}；单边成本假设 {cost_bps:.0f} bps。当前版本尚未执行行业/板块集中度限制。")
 
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=nav.index, y=nav, name="策略", line=dict(width=2.5)))
