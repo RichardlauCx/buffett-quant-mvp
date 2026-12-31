@@ -42,6 +42,7 @@ The trend gate is a technical proxy, not a fundamental quality or intrinsic-valu
 - Market data is sourced from Yahoo Finance and is not guaranteed to be real-time.
 - The dashboard does not forward-fill missing daily prices; it excludes symbols with insufficient history/coverage or a latest observation more than seven calendar days behind the latest available date.
 - Option-chain candidates are research-only. Bid/ask spread and volume/open-interest checks are basic filters, not proof of executable liquidity.
+- The scheduled notifier refuses to send when the latest US market observation is more than four calendar days old; option DTE is computed using the New York calendar date.
 - Deploy the root `app.py` on Streamlit Community Cloud using this repository and the `main` branch. Streamlit assigns the final app URL during deployment; it cannot be reliably inferred from the repository name.
 
 
